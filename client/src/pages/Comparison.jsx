@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, MapPin, Clock, RefreshCw } from 'lucide-react';
-import { generateSimulatedQuotes, KATHMANDU_LOCATIONS, formatLocationLabel } from '../services/mockData';
+import { KATHMANDU_LOCATIONS, formatLocationLabel } from '../services/mockData';
+import { compareFares } from '../services/api';
 import { formatCurrency, formatDuration } from '../utils/formatters';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
@@ -24,6 +25,7 @@ const Comparison = () => {
   const [cheapest, setCheapest] = useState(null);
   const [loading, setLoading] = useState(false);
   const [distance, setDistance] = useState(null);
+  const [error, setError] = useState(null);
 
   // Initialize with Kathmandu locations if none set
   useEffect(() => {
@@ -36,16 +38,31 @@ const Comparison = () => {
     }
   }, []);
 
-  const runComparison = (pickupLoc, destLoc, type) => {
+  const runComparison = async (pickupLoc, destLoc, type) => {
     setLoading(true);
-    // Small delay to simulate API call for better UX in prototype
-    setTimeout(() => {
-      const result = generateSimulatedQuotes(pickupLoc, destLoc, type);
-      setQuotes(result.quotes);
-      setCheapest(result.cheapest);
-      setDistance(result.distance);
+    setError(null);
+    try {
+      const result = await compareFares({
+        pickup: {
+          lat: pickupLoc.lat,
+          lng: pickupLoc.lng,
+          address: pickupLoc.name,
+        },
+        destination: {
+          lat: destLoc.lat,
+          lng: destLoc.lng,
+          address: destLoc.name,
+        },
+        rideType: type,
+      });
+      setQuotes(result.quotes || []);
+      setCheapest(result.cheapest || null);
+      setDistance(result.cheapest?.estimatedDistanceKm || pickupLoc.lat && destLoc.lat ? null : null);
+    } catch (err) {
+      setError(err.message || 'Failed to fetch fare quotes. Please try again.');
+    } finally {
       setLoading(false);
-    }, 600);
+    }
   };
 
   const handleSwap = () => {
@@ -58,13 +75,7 @@ const Comparison = () => {
 
   const handleRegenerate = () => {
     if (pickup && destination) {
-      setLoading(true);
-      setTimeout(() => {
-        const result = generateSimulatedQuotes(pickup, destination, rideType);
-        setQuotes(result.quotes);
-        setCheapest(result.cheapest);
-        setLoading(false);
-      }, 600);
+      runComparison(pickup, destination, rideType);
     }
   };
 
@@ -95,7 +106,7 @@ const Comparison = () => {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-500" />
             </span>
-            Simulated quotes
+            {cheapest?.isSimulated ? 'Simulated quotes' : 'Live quotes'}
           </div>
         </div>
 

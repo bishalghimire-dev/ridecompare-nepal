@@ -1,65 +1,88 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Clock, Loader2, Search, ChevronRight } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate, formatTimeAgo } from '../utils/formatters';
+import { getHistory } from '../services/api';
 
 const History = () => {
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
+  const [historyItems, setHistoryItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Phase 1: mock history data — Phase 2 connects to backend
-  const historyItems = [
-    {
-      id: '1',
-      pickup: 'Thamel, Kathmandu',
-      destination: 'Boudhanath Stupa, Kathmandu',
-      rideType: 'bike',
-      cheapestProvider: 'indrive',
-      cheapestFare: 185,
-      distance: 4.2,
-      date: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-      quotes: [
-        { provider: 'indrive', fare: 185, isSimulated: true },
-        { provider: 'pathao', fare: 210, isSimulated: true },
-        { provider: 'yango', fare: 225, isSimulated: true },
-        { provider: 'uber', fare: 260, isSimulated: true },
-      ],
-    },
-    {
-      id: '2',
-      pickup: 'Durbar Marg, Kathmandu',
-      destination: 'Patan Durbar Square, Lalitpur',
-      rideType: 'car',
-      cheapestProvider: 'pathao',
-      cheapestFare: 420,
-      distance: 6.8,
-      date: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-      quotes: [
-        { provider: 'pathao', fare: 420, isSimulated: true },
-        { provider: 'yango', fare: 445, isSimulated: true },
-        { provider: 'indrive', fare: 460, isSimulated: true },
-        { provider: 'uber', fare: 510, isSimulated: true },
-      ],
-    },
-    {
-      id: '3',
-      pickup: 'New Baneshwor, Kathmandu',
-      destination: 'Swayambhunath, Kathmandu',
-      rideType: 'bike',
-      cheapestProvider: 'pathao',
-      cheapestFare: 155,
-      distance: 3.1,
-      date: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
-      quotes: [
-        { provider: 'pathao', fare: 155, isSimulated: true },
-        { provider: 'indrive', fare: 165, isSimulated: true },
-        { provider: 'yango', fare: 170, isSimulated: true },
-        { provider: 'uber', fare: 195, isSimulated: true },
-      ],
-    },
-  ];
+  useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        setLoading(true);
+        const data = await getHistory();
+        setHistoryItems(data.history || []);
+      } catch (err) {
+        setError(err.message || 'Failed to load history');
+        console.error('[History] Error:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadHistory();
+  }, []);
 
   const filtered = historyItems.filter((item) =>
-    `${item.pickup} ${item.destination}`.toLowerCase().includes(searchQuery.toLowerCase())
+    `${item.pickup_address} ${item.destination_address}`
+      .toLowerCase()
+      .includes(searchQuery.toLowerCase())
   );
+
+  // Backend stores fare_quotes separately; build a flat list for display
+  const historyWithQuotes = filtered.map((item) => {
+    const quotes = item.quotes || [];
+    const cheapestQuote = quotes.reduce((min, q) =>
+      q.fare_amount < min.fare_amount ? q : min, quotes[0] || { fare_amount: 0, provider: '—' }
+    );
+    return {
+      id: item.id,
+      pickup: item.pickup_address,
+      destination: item.destination_address,
+      rideType: item.ride_type,
+      cheapestProvider: cheapestQuote.provider,
+      cheapestFare: cheapestQuote.fare_amount,
+      distance: item.estimated_distance_km,
+      date: item.created_at,
+      quotes: quotes.map((q) => ({
+        provider: q.provider,
+        fare: q.fare_amount,
+        isSimulated: q.is_simulated,
+      })),
+    };
+  });
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-20">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 text-brand-600 animate-spin" />
+          <p className="text-sm text-gray-500">Loading history...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-20">
+        <div className="text-center">
+          <p className="text-sm text-red-600 mb-4">{error}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="text-brand-600 font-medium hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -67,7 +90,7 @@ const History = () => {
         <div className="mb-8">
           <h1 className="text-2xl font-bold text-gray-900">Comparison history</h1>
           <p className="text-gray-600 mt-1">
-            Your past fare comparisons. All data shown is simulated.
+            Your past fare comparisons. Stored in PostgreSQL via Firebase Auth.
           </p>
         </div>
 
@@ -86,14 +109,20 @@ const History = () => {
           </div>
 
           <div className="divide-y divide-gray-100">
-            {filtered.length === 0 ? (
+            {historyWithQuotes.length === 0 ? (
               <div className="p-12 text-center">
-                <Loader2 className="mx-auto h-8 w-8 text-gray-400 mb-4 animate-spin" />
+                <Loader2 className="mx-auto h-8 w-8 text-gray-400 mb-4" />
                 <p className="text-gray-500">No comparisons found</p>
+                <p className="text-xs text-gray-400 mt-2">
+                  Start comparing fares to build your history.
+                </p>
               </div>
             ) : (
-              filtered.map((item) => (
-                <div key={item.id} className="p-6 flex flex-col md:flex-row md:items-center gap-4 last:border-0">
+              historyWithQuotes.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-6 flex flex-col md:flex-row md:items-center gap-4 last:border-0 border-b border-gray-50"
+                >
                   {/* Route info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
@@ -112,8 +141,10 @@ const History = () => {
                   {/* Fare results */}
                   <div className="w-full md:w-auto flex flex-col md:flex-row md:items-center gap-4 mt-4 md:mt-0">
                     <div className="flex items-center gap-3">
-                      <span className="text-2xl font-bold text-gray-900">{formatCurrency(item.cheapestFare)}</span>
-                      <span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded bg-green-50 border border-green-100">
+                      <span className="text-2xl font-bold text-gray-900">
+                        {formatCurrency(item.cheapestFare)}
+                      </span>
+                      <span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-1 rounded border border-green-100">
                         Cheapest
                       </span>
                     </div>
@@ -134,9 +165,8 @@ const History = () => {
         <div className="mt-8 p-6 bg-amber-50 border border-amber-100 rounded-xl">
           <h3 className="text-sm font-bold text-amber-800 mb-2">Prototype notice</h3>
           <p className="text-sm text-amber-700">
-            This history is simulated for demonstration. In production, your
-            comparison history will be stored in PostgreSQL and synced across
-            devices via Firebase Authentication.
+            Quotes shown are simulated. Live provider quotes will be clearly distinguished
+            from simulated estimates once official provider APIs are integrated.
           </p>
         </div>
       </div>

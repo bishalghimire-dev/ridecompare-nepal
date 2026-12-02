@@ -1,12 +1,56 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { User, ShieldCheck, Route, Clock, Settings, LogOut, Mail, Phone } from 'lucide-react';
 import Button from '../components/common/Button';
 import Card from '../components/common/Card';
+import { useAuth } from '../context/AuthContext';
+import { getProfile, updateProfile } from '../services/api';
 
 const Profile = ({ user, onLogout }) => {
+  const { logout, loading: authLoading } = useAuth();
   const [editMode, setEditMode] = useState(false);
-  const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [displayName, setDisplayName] = useState(user?.display_name || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [saving, setSaving] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  // Load fresh profile from backend
+  useEffect(() => {
+    let mounted = true;
+    const loadProfile = async () => {
+      try {
+        const { data } = await getProfile();
+        if (mounted) {
+          setDisplayName(data.user.display_name || '');
+          setPhone(data.user.phone || '');
+        }
+      } catch (err) {
+        console.warn('[Profile] Failed to load profile:', err.message);
+      } finally {
+        if (mounted) setProfileLoading(false);
+      }
+    };
+
+    if (!authLoading) {
+      loadProfile();
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [authLoading]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const { data } = await updateProfile({ display_name: displayName, phone });
+      setDisplayName(data.user.display_name);
+      setEditMode(false);
+    } catch (err) {
+      alert(err.message || 'Failed to save profile');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -95,7 +139,7 @@ const Profile = ({ user, onLogout }) => {
                       </div>
                     </div>
                     <div className="flex gap-3">
-                      <Button variant="primary" onClick={() => setEditMode(false)} className="flex-1">
+                      <Button variant="primary" onClick={handleSave} className="flex-1" loading={saving}>
                         Save
                       </Button>
                       <Button variant="ghost" onClick={() => setEditMode(false)}>
