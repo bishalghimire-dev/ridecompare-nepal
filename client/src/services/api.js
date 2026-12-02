@@ -61,4 +61,23 @@ export const getCurrentUser = async () => {
   return data;
 };
 
+/**
+ * Get authenticated user's profile.
+ * @returns {Promise<{user: Object}>}
+ */
+export const getProfile = async () => {
+  const { data } = await api.get('/users/me');
+  return data;
+};
+
+/**
+ * Update authenticated user's profile.
+ * @param {Object} payload { display_name, phone }
+ * @returns {Promise<{user: Object}>}
+ */
+export const updateProfile = async (payload) => {
+  const { data } = await api.patch('/users/me', payload);
+  return data;
+};
+
 export default api;
