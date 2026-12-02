@@ -34,7 +34,7 @@ const ComparisonDashboard = ({ quotes, cheapest, onSelect }) => {
         <div className="flex items-start gap-2">
           <span className="text-amber-600 shrink-0">⚠</span>
           <div className="text-sm text-amber-700">
-            <p className="font-medium">All fares are simulated for development.</p>
+            <p className="font-medium">All fares are simulated estimates.</p>
             <p className="text-xs mt-1 opacity-80">
               Live provider quotes will be clearly distinguished from simulated estimates.
             </p>

@@ -1,6 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
 import { Search, MapPin, AlertCircle } from 'lucide-react';
 import { validateLocation } from '../../utils/validation';
+import { loadGoogleMaps, isGoogleMapsReady, GOOGLE_MAPS_CONFIG } from '../../config/googleMaps';
+
+/**
+ * LocationInput — address search input with autocomplete.
+ *
+ * Phase 6: When VITE_GOOGLE_MAPS_API_KEY is configured, uses Google Places
+ * Autocomplete for live place suggestions across Kathmandu Valley (and beyond).
+ * Falls back to a hardcoded Kathmandu place list when no API key is present.
+ *
+ * Props:
+ *   label, value, onChange, onSelect(place), isLoading, disabled
+ *   place shape: { name, address?, lat?, lng?, area? }
+ */
 
 const LocationInput = ({
   label,
@@ -13,10 +26,12 @@ const LocationInput = ({
   const [query, setQuery] = useState(value || '');
   const [suggestions, setSuggestions] = useState([]);
   const [focusedIndex, setFocusedIndex] = useState(-1);
+  const [googlePlacesReady, setGooglePlacesReady] = useState(false);
   const inputRef = useRef(null);
   const suggestionsRef = useRef(null);
+  const autocompleteRef = useRef(null);
 
-  // Kathmandu suggestions (Phase 1 mock — Phase 6 connects Google Places API)
+  // Kathmandu fallback suggestions (no API key)
   const KATHMANDU_PLACES = [
     { name: 'Thamel', area: 'Kathmandu' },
     { name: 'Durbar Marg', area: 'Kathmandu' },
@@ -46,22 +61,36 @@ const LocationInput = ({
     }
   }, [value, query]);
 
+  // Initialize Google Places Autocomplete when API key configured
   useEffect(() => {
-    if (!query.trim()) {
-      setSuggestions([]);
-      setFocusedIndex(-1);
+    const initPlaces = async () => {
+      if (!GOOGLE_MAPS_CONFIG.isConfigured) return;
+      try {
+        await loadGoogleMaps();
+        setGooglePlacesReady(true);
+      } catch (err) {
+        console.warn('[LocationInput] Google Places not available:', err.message);
+      }
+    };
+
+    initPlaces();
+  }, []);
+
+  useEffect(() => {
+    if (!googlePlacesReady) {
+      if (!query.trim()) {
+        setSuggestions([]);
+        setFocusedIndex(-1);
+      }
       return;
     }
 
-    const lower = query.toLowerCase();
-    const filtered = KATHMANDU_PLACES.filter(
-      (place) =>
-        place.name.toLowerCase().includes(lower) ||
-        place.area.toLowerCase().includes(lower)
-    );
-    setSuggestions(filtered.slice(0, 8));
-    setFocusedIndex(-1);
-  }, [query]);
+    // Google Places Autocomplete path handled via input event listener
+    if (!query.trim()) {
+      setSuggestions([]);
+      setFocusedIndex(-1);
+    }
+  }, [query, googlePlacesReady]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -104,6 +133,70 @@ const LocationInput = ({
     setSuggestions([]);
     setFocusedIndex(-1);
   };
+
+  // Fallback local filtering when Google Places is not configured
+  useEffect(() => {
+    if (googlePlacesReady || !query.trim()) return;
+
+    const lower = query.toLowerCase();
+    const filtered = KATHMANDU_PLACES.filter(
+      (place) =>
+        place.name.toLowerCase().includes(lower) ||
+        place.area.toLowerCase().includes(lower)
+    );
+    setSuggestions(filtered.slice(0, 8));
+    setFocusedIndex(-1);
+  }, [query, googlePlacesReady]);
+
+  // Google Places Autocomplete suggestions when API key configured
+  useEffect(() => {
+    if (!googlePlacesReady || !inputRef.current || disabled) return;
+
+    const { Autocomplete } = window.google.maps.places;
+
+    if (autocompleteRef.current) {
+      // Reuse existing autocomplete, just bind to current input
+      autocompleteRef.current.setInput(inputRef.current);
+    } else {
+      autocompleteRef.current = new Autocomplete(inputRef.current, {
+        componentRestrictions: { country: 'np' }, // restrict to Nepal
+        fields: ['name', 'formatted_address', 'geometry.location', 'address_components'],
+      });
+    }
+
+    const listener = google.maps.event.addListener(
+      autocompleteRef.current,
+      'place_changed',
+      () => {
+        const place = autocompleteRef.current.getPlace();
+        if (!place.geometry || !place.geometry.location) {
+          return;
+        }
+
+        const location = {
+          name: place.name || place.formatted_address,
+          address: place.formatted_address,
+          lat: place.geometry.location.lat(),
+          lng: place.geometry.location.lng(),
+          area: '',
+        };
+
+        // Extract area/locality from address components
+        if (place.address_components) {
+          const locality = place.address_components.find((c) =>
+            c.types.includes('locality') || c.types.includes('postal_town')
+          );
+          if (locality) location.area = locality.long_name;
+        }
+
+        onSelect(location);
+        setSuggestions([]);
+        setFocusedIndex(-1);
+      }
+    );
+
+    return () => google.maps.event.removeListener(listener);
+  }, [googlePlacesReady, disabled, onSelect]);
 
   const validation = validateLocation(value || '');
 
@@ -161,11 +254,17 @@ const LocationInput = ({
             >
               <div className="flex-1">
                 <div className="font-medium">{place.name}</div>
-                <div className="text-[10px] text-gray-400 uppercase tracking-wider">{place.area}</div>
+                <div className="text-[10px] text-gray-400 uppercase tracking-wider">
+                  {place.area || 'Kathmandu Valley'}
+                </div>
               </div>
             </button>
           ))}
         </div>
+      )}
+
+      {GOOGLE_MAPS_CONFIG.isConfigured && !googlePlacesReady && !disabled && (
+        <div className="mt-1 text-xs text-gray-400">Loading places…</div>
       )}
     </div>
   );

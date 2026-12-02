@@ -17,8 +17,8 @@ const Footer = () => (
             Yango, Uber, and inDrive fares in one place — transparently and fairly.
           </p>
           <p className="mt-4 text-xs text-gray-500">
-            ⚠️ All fares shown in this prototype are simulated for demonstration
-            purposes. Live provider integrations coming soon.
+            ⚠️ All fares shown are simulated estimates. Live provider quotes will
+            be clearly distinguished from simulated estimates.
           </p>
         </div>
 
