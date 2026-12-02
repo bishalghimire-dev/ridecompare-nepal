@@ -1,4 +1,4 @@
-const SimulatedAdapter = require('./adapters/simulatedAdapter');
+const providerRegistry = require('./adapters/providerRegistry');
 const config = require('../config/env');
 
 // Provider list supported by RideCompare
@@ -14,14 +14,8 @@ class ComparisonEngine {
   async compareFares(request) {
     const quotePromises = PROVIDERS.map(async (providerName) => {
       try {
-        let adapter;
-        if (config.useSimulatedFares) {
-          adapter = new SimulatedAdapter(providerName);
-        } else {
-          // Future Phase 3+: Initialize live provider adapter here
-          // e.g., adapter = new PathaoLiveAdapter();
-          adapter = new SimulatedAdapter(providerName);
-        }
+        // Use live adapter if configured; otherwise fall back to simulated
+        const adapter = providerRegistry.getAdapter(providerName);
 
         const quote = await adapter.getFareQuote(request);
         return quote;
